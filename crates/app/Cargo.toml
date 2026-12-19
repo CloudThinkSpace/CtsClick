@@ -1,0 +1,17 @@
+[package]
+name = "ctsclick-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CtsClick host app — installs and manages the FinderSync extension"
+
+[[bin]]
+name = "ctsclick-app"
+path = "src/main.rs"
+
+[dependencies]
+ctsclick-core = { path = "../core" }
+log = { workspace = true }
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-app-kit = { workspace = true }

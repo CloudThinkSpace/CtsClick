@@ -1,0 +1,16 @@
+[package]
+name = "ctsclick-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CtsClick command-line tool"
+
+[[bin]]
+name = "ctsclick"
+path = "src/main.rs"
+
+[dependencies]
+ctsclick-core = { path = "../core" }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

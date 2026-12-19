@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "monitored": [
+    "/"
+  ],
+  "menu": {
+    "items": [
+      {
+        "action": "newFile",
+        "title": "新建文件",
+        "icon": "doc.badge.plus",
+        "visibility": "backgroundOnly"
+      },
+      {
+        "action": "newFolder",
+        "title": "新建文件夹",
+        "icon": "folder.badge.plus",
+        "shortcut": "n",
+        "visibility": "backgroundOnly"
+      },
+      {
+        "action": "copyPosixPath",
+        "title": "复制路径",
+        "icon": "doc.on.doc",
+        "visibility": "requiresSelection"
+      },
+      {
+        "action": "copyFileUrl",
+        "title": "复制文件链接",
+        "icon": "link",
+        "visibility": "requiresSelection"
+      },
+      {
+        "action": "copyFileNames",
+        "title": "复制文件名",
+        "icon": "textformat.abc",
+        "visibility": "requiresSelection"
+      },
+      {
+        "action": "openInTerminal",
+        "title": "在终端打开",
+        "icon": "terminal"
+      },
+      {
+        "action": "openInEditor",
+        "title": "在编辑器中打开",
+        "icon": "pencil.and.outline",
+        "visibility": "filesOnly"
+      },
+      {
+        "action": "compressToZip",
+        "title": "压缩为 ZIP",
+        "icon": "archivebox",
+        "visibility": "requiresSelection"
+      },
+      {
+        "action": "moveToTrash",
+        "title": "移到废纸篓",
+        "icon": "trash",
+        "visibility": "requiresSelection"
+      },
+      {
+        "action": "showInfo",
+        "title": "显示简介",
+        "icon": "info.circle",
+        "visibility": "requiresSelection"
+      }
+    ],
+    "newFileTemplates": [
+      {
+        "name": "新建文本.txt",
+        "icon": "doc"
+      },
+      {
+        "name": "笔记.md",
+        "content": "# Notes\n",
+        "icon": "doc.richtext"
+      },
+      {
+        "name": "新建数据.json",
+        "content": "{\n  \n}\n",
+        "icon": "curlybraces"
+      },
+      {
+        "name": "新建页面.html",
+        "content": "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>New page</title>\n</head>\n<body>\n\n</body>\n</html>\n",
+        "icon": "globe"
+      }
+    ]
+  }
+}

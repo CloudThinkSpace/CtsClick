@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- FinderSync extensions MUST be sandboxed — pkd rejects otherwise. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+
+	<!-- The extension creates files/folders next to the user's selection.
+	     FinderSync confers user-selected access to the targeted directory. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+
+	<!-- The host app and the extension must share one config file. The app
+	     writes the *real* ~/Library/Application Support/CtsClick/config.json,
+	     while the sandboxed extension's HOME points into its container. To
+	     keep them in sync we give the extension an absolute-path exception to
+	     the shared location. -->
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
+	<array>
+		<string>/Library/Application Support/CtsClick/</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,13 @@
+[package]
+name = "ctsclick-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core business logic for CtsClick (iRightMouse-like Finder context menu)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+libc = "0.2"

@@ -1,0 +1,28 @@
+[package]
+name = "ctsclick-finder-extension"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FinderSync extension that injects the CtsClick context menu into Finder"
+
+[lib]
+name = "ctsclick_finder_extension"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ctsclick-finder-extension"
+path = "src/main.rs"
+
+[dependencies]
+ctsclick-core = { path = "../core" }
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-finder-sync = { workspace = true }
+log = { workspace = true }
+once_cell = { workspace = true }
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true }
