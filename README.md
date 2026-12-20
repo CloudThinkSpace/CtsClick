@@ -4,7 +4,9 @@
 
 右键即可：新建文件/文件夹、复制路径/文件名、在终端打开、压缩、移到废纸篓……菜单内容由一份 JSON 配置驱动，改完即时生效。
 
-![CtsClick 设置窗口](docs/settings.png)
+| 右键菜单 | 设置窗口 |
+| --- | --- |
+| ![右键菜单](docs/context-menu.png) | ![设置窗口](docs/settings.png) |
 
 ## 特性
 
