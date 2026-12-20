@@ -23,6 +23,7 @@ cat > "$WORK/check.m" <<'EOF'
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <dlfcn.h>
 
 int main(int argc, char **argv) {
@@ -63,6 +64,38 @@ int main(int argc, char **argv) {
             if ([it isSeparatorItem]) { printf("      ──\n"); continue; }
             printf("      %s%s\n", [[it title] UTF8String], [it hasSubmenu] ? " ›" : "");
         }
+
+        // Right-click on an item: the menu must carry per-item settings
+        // (terminal / editor) in representedObject. Outside Finder there is
+        // no selection and no menu for items (returns nil), so drive the
+        // builder directly with a path as the clicked target.
+        SEL build = sel_registerName("buildMenuForCheck:");
+        if (![obj respondsToSelector:build]) {
+            fprintf(stderr, "buildMenuForCheck: not implemented\n"); return 7;
+        }
+        NSString *file = [NSString stringWithUTF8String:argv[2]];
+        NSMenu *built = ((NSMenu *(*)(id, SEL, NSArray *))objc_msgSend)(
+            obj, build, @[file]);
+        if (!built) { fprintf(stderr, "built menu was nil\n"); return 6; }
+        menu = built;
+        printf("OK  file menu has %ld items:\n", (long)[menu numberOfItems]);
+        for (NSMenuItem *it in [menu itemArray]) {
+            if ([it isSeparatorItem]) { printf("      ──\n"); continue; }
+            id rep = [it representedObject];
+            printf("      %s%s%s%s\n", [[it title] UTF8String], [it hasSubmenu] ? " ›" : "",
+                   rep ? "  rep=" : "", rep ? [[rep description] UTF8String] : "");
+            // The "Open With" submenu fills itself on open.
+            if ([it action] && [[it title] hasPrefix:@"打开方式"] && [it submenu]) {
+                NSDate *t0 = [NSDate date];
+                NSMenu *sub = [it submenu];
+                [[sub delegate] menuWillOpen:sub];
+                double dt = -[t0 timeIntervalSinceNow];
+                printf("      └─ filled on open in %.0f ms:\n", dt * 1000);
+                for (NSMenuItem *ai in [sub itemArray]) {
+                    printf("         %s\n", [[ai title] UTF8String]);
+                }
+            }
+        }
         return 0;
     }
 }
@@ -71,5 +104,7 @@ EOF
 clang -fobjc-arc -framework Foundation -framework AppKit \
     -o "$WORK/check" "$WORK/check.m"
 
-"$WORK/check" "$DYLIB"
+CHECK_FILE="$WORK/sample.txt"
+echo hello > "$CHECK_FILE"
+"$WORK/check" "$DYLIB" "$CHECK_FILE"
 echo "extension verification passed"

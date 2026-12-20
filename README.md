@@ -119,6 +119,17 @@ SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build.sh
 
   在 app 窗口里点选「在终端中打开」或「在终端中显示」，就能在下方设置区下拉选择终端，无需改文件。
 
+- `editor`：对 `openInEditor` 生效，选择用哪个编辑器打开文件（省略时为 TextEdit）。
+
+  | 值 | 说明 |
+  | --- | --- |
+  | 省略 / `textedit` | 文本编辑（TextEdit，`open -e`） |
+  | `vscode` / `cursor` / `zed` / `sublime` / `bbedit` / `nova` / `xcode` / `intellij` / `pycharm` | 对应应用（需已安装，未安装则回退到 TextEdit） |
+  | `app:/Applications/Foo.app` | 任意应用，按 bundle 路径 |
+  | `cmd:code {file}` | 自定义命令，经 `sh -c` 执行，`{file}` / `{dir}` 替换为带引号的文件路径 / 所在目录 |
+
+  在 app 窗口里点选「用编辑器打开」，即可在下方下拉选择编辑器，或点「选择其他应用…」从 `/Applications` 挑一个。
+
 ### 动作列表
 
 `newFile`、`newFolder`、`copyPosixPath`、`copyFileUrl`、`copyRelativePath`、`copyFileNames`、`copyCdsnippet`、`openInTerminal`、`revealInTerminal`、`openInEditor`、`openWith`、`compressToZip`、`compressToTarGz`、`moveToTrash`、`showInNewWindow`、`showInfo`、`copyParentPath`、`openGitRepo`、`rename`、`quickLook`

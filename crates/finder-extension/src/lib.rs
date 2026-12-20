@@ -8,11 +8,11 @@
 use ctsclick_core::menu::Action;
 use ctsclick_core::{Config, MenuSpec};
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSWorkspace};
 use objc2_finder_sync::{FIFinderSync, FIFinderSyncController, FIFinderSyncProtocol, FIMenuKind};
-use objc2_foundation::{NSMutableArray, NSSet, NSURL, NSString};
+use objc2_foundation::{NSMutableArray, NSPoint, NSRect, NSSet, NSSize, NSURL, NSString};
 use std::path::Path;
 
 /// Return the current config, read fresh from disk every time.
@@ -117,6 +117,19 @@ fn terminal_for_title(title: &str) -> Option<String> {
     map.iter().rev().find(|(t, _)| t == title).map(|(_, v)| v.clone())
 }
 
+/// Editor choice per menu-item title (same fallback as `TERMINALS`).
+static EDITORS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember_editor(title: &str, editor: &str) {
+    let mut map = EDITORS.lock().unwrap_or_else(|e| e.into_inner());
+    map.push((title.to_string(), editor.to_string()));
+}
+
+fn editor_for_title(title: &str) -> Option<String> {
+    let map = EDITORS.lock().unwrap_or_else(|e| e.into_inner());
+    map.iter().rev().find(|(t, _)| t == title).map(|(_, v)| v.clone())
+}
+
 /// Application per "Open With" submenu title, recorded while the menu is
 /// built (the clicked item's title is all we get back in `menuItemTapped:`).
 static OPEN_WITH: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
@@ -159,6 +172,183 @@ fn apps_for_path(path: &str) -> Vec<(String, String)> {
         out.push((name, bundle));
     }
     out
+}
+
+/// Applications that can open each file type, keyed by extension (empty
+/// string = none). `URLsForApplicationsToOpenURL:` goes through
+/// LaunchServices and can take a second or more for a type with many
+/// candidates, so the result is reused across right-clicks.
+static APPS_CACHE: std::sync::Mutex<
+    Vec<(String, std::time::Instant, Vec<(String, String)>)>,
+> = std::sync::Mutex::new(Vec::new());
+
+/// App icons, keyed by bundle path, stored as TIFF bytes (NSImage is not
+/// `Send`, but NSData contents are plain bytes we can share between threads).
+///
+/// The icon from IconServices is an `NSISIconImageRep` with every size up to
+/// 1024²; asking it for a TIFF directly yields ~74 MB per app. So the icon is
+/// drawn once into a 16×16 canvas and that small image is what gets cached —
+/// that canvas is also why the first right-click on a file type used to be
+/// slow: twenty apps × dozens of sizes, all decoded during menu drawing.
+static ICON_CACHE: std::sync::Mutex<Vec<(String, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
+
+/// The icon for `bundle` at 16×16, from the cache or IconServices.
+fn icon_for_bundle(_mtm: MainThreadMarker, bundle: &str) -> Option<Retained<NSImage>> {
+    let cached = ICON_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(b, _)| b == bundle)
+        .map(|(_, d)| d.clone());
+    let data = match cached {
+        Some(d) => objc2_foundation::NSData::with_bytes(&d),
+        None => {
+            let t0 = std::time::Instant::now();
+            let src = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(bundle));
+            // Draw into a 16×16 bitmap: encoding the icon image itself yields
+            // every embedded size (up to 74 MB per app).
+            let bytes = draw_small_png(&src)?;
+            diag(&format!(
+                "icon: {bundle} took {} ms, {} bytes",
+                t0.elapsed().as_millis(),
+                bytes.len()
+            ));
+            let mut cache = ICON_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            cache.retain(|(b, _)| b != bundle);
+            cache.push((bundle.to_string(), bytes.clone()));
+            objc2_foundation::NSData::with_bytes(&bytes)
+        }
+    };
+    let alloc: Allocated<NSImage> = unsafe { msg_send![NSImage::class(), alloc] };
+    let img: Option<Retained<NSImage>> = unsafe { msg_send![alloc, initWithData: &*data] };
+    let img = img?;
+    // The cached bitmap is 32×32; show it at 16 points.
+    img.setSize(NSSize::new(16.0, 16.0));
+    Option::Some(img)
+}
+
+/// Draw `src` into a 16×16 bitmap and return it as PNG bytes.
+///
+/// Never panics: this runs inside ObjC methods, where a panic aborts the
+/// whole extension.
+fn draw_small_png(src: &NSImage) -> Option<Vec<u8>> {
+    // 32×32 pixels for a 16-point menu icon: Retina screens draw at 2×, and
+    // a 16-pixel bitmap looks blurry there.
+    const PX: objc2_foundation::NSInteger = 32;
+    unsafe {
+        let alloc: Allocated<objc2_app_kit::NSBitmapImageRep> =
+            msg_send![objc2_app_kit::NSBitmapImageRep::class(), alloc];
+        let bitmap =
+            objc2_app_kit::NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bitmapFormat_bytesPerRow_bitsPerPixel(
+                alloc,
+                std::ptr::null_mut(),
+                PX,
+                PX,
+                8,
+                4,
+                true,
+                false,
+                objc2_app_kit::NSCalibratedRGBColorSpace,
+                objc2_app_kit::NSBitmapFormat(0),
+                0,
+                0,
+            )?;
+        let ctx =
+            objc2_app_kit::NSGraphicsContext::graphicsContextWithBitmapImageRep(&bitmap)?;
+        objc2_app_kit::NSGraphicsContext::setCurrentContext(Some(&ctx));
+        src.drawInRect_fromRect_operation_fraction(
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(PX as f64, PX as f64)),
+            NSRect::new(NSPoint::new(0.0, 0.0), src.size()),
+            objc2_app_kit::NSCompositingOperation::Copy,
+            1.0,
+        );
+        ctx.flushGraphics();
+        objc2_app_kit::NSGraphicsContext::setCurrentContext(Option::None);
+        let png = bitmap.representationUsingType_properties(
+            objc2_app_kit::NSBitmapImageFileType::PNG,
+            &objc2_foundation::NSDictionary::new(),
+        )?;
+        Some(png.to_vec())
+    }
+}
+
+/// How long a cached app list stays valid even without a change signal.
+const APPS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// The `/Applications` directories' mtime at the last cache fill. Installing
+/// an app changes the directory's mtime, which is checked (cheaply, every
+/// few seconds at most) so a new app shows up without waiting for the TTL.
+static APPS_DIR_STAMP: std::sync::Mutex<Option<std::time::SystemTime>> =
+    std::sync::Mutex::new(None);
+
+/// Current mtime stamp of the application directories.
+fn apps_dir_stamp() -> Option<std::time::SystemTime> {
+    let mut newest: Option<std::time::SystemTime> = None;
+    for dir in ["/Applications", "/System/Applications"] {
+        if let Ok(meta) = std::fs::metadata(dir) {
+            if let Ok(t) = meta.modified() {
+                newest = Some(newest.map_or(t, |n| n.max(t)));
+            }
+        }
+    }
+    newest
+}
+
+/// Drop the app-list and icon caches (an app was installed / removed).
+fn clear_app_caches() {
+    APPS_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    ICON_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// The extension (key) for `path`, e.g. "txt"; "" for none / folders.
+fn file_key(path: &str) -> String {
+    Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// [`apps_for_path`], cached per file type.
+fn apps_for_path_cached(path: &str) -> Vec<(String, String)> {
+    // Installed / removed apps: invalidate before consulting the cache.
+    let stamp = apps_dir_stamp();
+    {
+        let mut last = APPS_DIR_STAMP.lock().unwrap_or_else(|e| e.into_inner());
+        if let (Some(now), Some(prev)) = (stamp, *last) {
+            if now != prev {
+                drop(last);
+                clear_app_caches();
+                last = APPS_DIR_STAMP.lock().unwrap_or_else(|e| e.into_inner());
+            }
+        }
+        if last.is_none() {
+            *last = stamp;
+        }
+    }
+    let key = file_key(path);
+    {
+        let cache = APPS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, at, apps)) = cache
+            .iter()
+            .find(|(k, at, _)| *k == key && at.elapsed() < APPS_CACHE_TTL)
+        {
+            let _ = at;
+            return apps.clone();
+        }
+    }
+    let t0 = std::time::Instant::now();
+    let apps = apps_for_path(path);
+    if t0.elapsed().as_millis() > 50 {
+        diag(&format!(
+            "apps_for_path: key={key:?} took {} ms, {} apps",
+            t0.elapsed().as_millis(),
+            apps.len()
+        ));
+    }
+    let mut cache = APPS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(k, _, _)| *k != key);
+    cache.push((key, std::time::Instant::now(), apps.clone()));
+    apps
 }
 
 /// The selector installed on every menu item.
@@ -231,6 +421,17 @@ define_class!(
                 diag("init: FIFinderSyncController defaultController returned NULL");
             }
 
+            // Keep the process responsive: without this the extension is
+            // suspended when idle (App Nap) and waking it on right-click
+            // took a second or more. The activity is held for the lifetime
+            // of the extension, so it must never be ended.
+            let activity = objc2_foundation::NSProcessInfo::processInfo()
+                .beginActivityWithOptions_reason(
+                    objc2_foundation::NSActivityOptions::UserInitiated,
+                    &NSString::from_str("CtsClick: serve Finder context menus"),
+                );
+            std::mem::forget(activity);
+
             this
         }
 
@@ -238,7 +439,11 @@ define_class!(
         #[unsafe(method(menuItemTapped:))]
         fn __menu_item_tapped(&self, sender: &AnyObject) {
             let tag: isize = unsafe { msg_send![sender, tag] };
-            diag(&format!("menuItemTapped: tag={tag}"));
+            let wall = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            diag(&format!("menuItemTapped ENTER wall={wall:.3} tag={tag}"));
             let Some(action) = Action::from_tag(tag) else {
                 diag(&format!("menuItemTapped: unknown tag {tag}"));
                 return;
@@ -298,6 +503,26 @@ define_class!(
                 _ => None,
             };
 
+            // "Open in Editor" can be configured per menu item: the builder
+            // stores the item's `editor` value in `representedObject`.
+            let editor: Option<String> = match action {
+                Action::OpenInEditor => {
+                    let from_obj: Option<String> = unsafe {
+                        let obj: Option<Retained<AnyObject>> = msg_send![sender, representedObject];
+                        obj.and_then(|o| o.downcast::<NSString>().ok())
+                            .map(|s| s.to_string())
+                    };
+                    let title: Option<Retained<NSString>> = unsafe { msg_send![sender, title] };
+                    let title = title.map(|t| t.to_string()).unwrap_or_default();
+                    let from_title = editor_for_title(&title);
+                    diag(&format!(
+                        "editor: obj={from_obj:?} title={title:?} by_title={from_title:?}"
+                    ));
+                    from_obj.or(from_title)
+                }
+                _ => None,
+            };
+
             // "Open With" is a submenu of applications: the title of the
             // clicked entry identifies the app bundle.
             let open_with: Option<String> = match action {
@@ -351,14 +576,19 @@ define_class!(
                         .and_then(|t| t.content.clone()),
                     terminal,
                     open_with,
+                    editor,
                 },
             );
             let sent_terminal = match &request {
                 ctsclick_core::ipc::IpcRequest::Execute(r) => r.terminal.clone(),
                 _ => None,
             };
+            let sent_editor = match &request {
+                ctsclick_core::ipc::IpcRequest::Execute(r) => r.editor.clone(),
+                _ => None,
+            };
             diag(&format!(
-                "dispatch: action={action:?} template={template:?} terminal={sent_terminal:?}"
+                "dispatch: action={action:?} template={template:?} terminal={sent_terminal:?} editor={sent_editor:?}"
             ));
 
             let outcome = if delegated {
@@ -392,6 +622,8 @@ define_class!(
         }
     }
 
+    unsafe impl NSObjectProtocol for CtsClickFinderSync {}
+
     unsafe impl FIFinderSyncProtocol for CtsClickFinderSync {
         /// Build and return the context menu.
         #[unsafe(method_id(menuForMenuKind:))]
@@ -400,6 +632,23 @@ define_class!(
             // their `target` set to the extension instance, otherwise
             // AppKit's responder-chain validation disables every item.
             build_menu_for_kind(kind, self)
+        }
+
+        /// Build the menu for a file selection without Finder (taking the
+        /// spec from the current config).
+        ///
+        /// Used by `scripts/verify-extension.sh` to check that menu items
+        /// carry their per-item settings (terminal / editor); Finder never
+        /// calls it.
+        #[unsafe(method_id(buildMenuForCheck:))]
+        fn __build_menu_for_check(
+            &self,
+            selected: &objc2_foundation::NSArray<NSString>,
+        ) -> Option<Retained<NSMenu>> {
+            let cfg = config();
+            let selected: Vec<String> = selected.iter().map(|s| s.to_string()).collect();
+            let target = selected.first().cloned();
+            Option::Some(build_menu(&cfg.menu, &target, &selected, false, self))
         }
 
         /// Toolbar button name.
@@ -435,13 +684,30 @@ struct CtsClickFinderSyncIvars;
 ///
 /// Uses `$TMPDIR`, which the sandbox maps into the container (whereas `/tmp`
 /// is denied), so the file is reachable from the host.
-fn diag(msg: &str) {
-    let line = format!("[ctsclick] {msg}\n");
-    eprintln!("{line}");
+/// Appending (never rewriting) keeps this cheap: a context-menu build logs
+/// a dozen lines, and rewriting the whole file each time slowed the menu
+/// down as the log grew.
+pub fn diag(msg: &str) {
+    use std::io::Write;
+    if std::env::var_os("CTS_CLICK_SILENT").is_some() {
+        return;
+    }
+    // No eprintln!: in the sandboxed extension host stderr goes through the
+    // unified log and each write can block; a dozen lines per right-click
+    // delayed the menu by a second or more. The file below is the only sink.
     let dir = std::env::var_os("TMPDIR").unwrap_or_else(|| "/tmp".into());
     let path = std::path::Path::new(&dir).join("ctsclick-extension.log");
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
-    let _ = std::fs::write(&path, existing + &line);
+    // Start a fresh log once the old one gets big.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| format!("{}.{:03}", d.as_secs(), d.subsec_millis()))
+        .unwrap_or_default();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "[{stamp}] [ctsclick] {msg}");
+    }
 }
 
 /// Build the menu for a given `FIMenuKind`, or `None` for menu kinds we
@@ -459,8 +725,14 @@ fn build_menu_for_kind(
         return Option::None;
     }
 
+    let t0 = std::time::Instant::now();
+    let enter_wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
     remember_menu_kind(kind);
     let cfg = config();
+    let t_cfg = t0.elapsed();
     let target = targeted_path();
     let selected = selected_paths();
     // Finder includes the clicked folder in `selectedItemURLs` on a
@@ -469,8 +741,11 @@ fn build_menu_for_kind(
 
     let menu = build_menu(&cfg.menu, &target, &selected, background, sync);
     diag(&format!(
-        "menuForMenuKind: kind={kind:?} target={:?} selected={selected:?} items={}",
+        "menuForMenuKind: kind={kind:?} enter_wall={enter_wall:.3} total={} ms cfg={} ms target={:?} selected={:?} items={}",
+        t0.elapsed().as_millis(),
+        t_cfg.as_millis(),
         target,
+        selected,
         menu.numberOfItems(),
     ));
     Option::Some(menu)
@@ -576,6 +851,7 @@ fn build_menu(
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("CtsClick"));
 
     TERMINALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    EDITORS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     OPEN_WITH.lock().unwrap_or_else(|e| e.into_inner()).clear();
     let selected_paths: Vec<&Path> = selected.iter().map(Path::new).collect();
     let all_folders = !selected_paths.is_empty() && selected_paths.iter().all(|p| p.is_dir());
@@ -590,10 +866,6 @@ fn build_menu(
     };
 
     for item in spec.visible_items(background, &selected_paths, all_folders, all_files) {
-        diag(&format!(
-            "  item visible: action={:?} vis={:?} bg={background} folders={all_folders} files={all_files}",
-            item.action, item.visibility
-        ));
         let title = ctsclick_core::menu::format_title(&item.title, anchor.unwrap_or(Path::new("")));
         let item_ns = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -610,6 +882,12 @@ fn build_menu(
             unsafe { item_ns.setRepresentedObject(Some(&*s as &AnyObject)) };
             remember_terminal(&title, t);
         }
+        // Same for an "Open in Editor" item's editor choice.
+        if let (Action::OpenInEditor, Some(e)) = (item.action, &item.editor) {
+            let s = NSString::from_str(e);
+            unsafe { item_ns.setRepresentedObject(Some(&*s as &AnyObject)) };
+            remember_editor(&title, e);
+        }
         // The extension instance must be the target, or AppKit disables the
         // item (it can't find anyone to perform the action on).
         unsafe { item_ns.setTarget(Some(sync)) };
@@ -621,32 +899,45 @@ fn build_menu(
             }
         }
         // "Open With" gets a submenu of the applications that can open the
-        // first selected file (like Finder's own Open With).
+        // first selected file (like Finder's own Open With). Asking
+        // LaunchServices is slow, so the submenu starts empty and is filled
+        // in `menuWillOpen:` — by then the user has moved onto the item.
         if item.action == Action::OpenWith {
             if let Some(file) = selected.iter().find(|p| Path::new(p).is_file()) {
-                let apps = apps_for_path(file);
-                if !apps.is_empty() {
-                    let sub =
-                        NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(&title));
-                    for (name, bundle) in apps {
-                        let ai = unsafe {
-                            NSMenuItem::initWithTitle_action_keyEquivalent(
-                                NSMenuItem::alloc(mtm),
-                                &NSString::from_str(&name),
-                                Some(ACTION_SEL.clone()),
-                                &NSString::from_str(""),
-                            )
-                        };
-                        ai.setTag(Action::OpenWith.tag());
-                        unsafe { ai.setTarget(Some(sync)) };
-                        remember_open_with(&name, &bundle);
-                        let img = NSWorkspace::sharedWorkspace()
-                            .iconForFile(&NSString::from_str(&bundle));
-                        img.setSize(objc2_foundation::NSSize::new(16.0, 16.0));
+                // Fill right away: Finder does not reliably call the menu
+                // delegate, so a lazily-filled submenu could stay empty.
+                // `apps_for_path_cached` only hits LaunchServices once per
+                // file type, which keeps the menu fast.
+                let t_sub = std::time::Instant::now();
+                let sub = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(&title));
+                let apps = apps_for_path_cached(file);
+                let t_apps = t_sub.elapsed();
+                for (name, bundle) in apps {
+                    let ai = unsafe {
+                        NSMenuItem::initWithTitle_action_keyEquivalent(
+                            NSMenuItem::alloc(mtm),
+                            &NSString::from_str(&name),
+                            Some(ACTION_SEL.clone()),
+                            &NSString::from_str(""),
+                        )
+                    };
+                    ai.setTag(Action::OpenWith.tag());
+                    unsafe { ai.setTarget(Some(sync)) };
+                    remember_open_with(&name, &bundle);
+                    // Cached icons: the first fetch per app goes through
+                    // XPC to IconServices, later menus reuse the image.
+                    if let Some(img) = icon_for_bundle(mtm, &bundle) {
                         ai.setImage(Some(&img));
-                        sub.addItem(&ai);
                     }
-                    item_ns.setSubmenu(Some(&sub));
+                    sub.addItem(&ai);
+                }
+                item_ns.setSubmenu(Some(&sub));
+                if t_sub.elapsed().as_millis() > 50 {
+                    diag(&format!(
+                        "openWith submenu: apps={} ms total={} ms",
+                        t_apps.as_millis(),
+                        t_sub.elapsed().as_millis()
+                    ));
                 }
             }
         }

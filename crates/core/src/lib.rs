@@ -6,6 +6,7 @@
 //! Finder extension, the CLI and the app.
 
 pub mod config;
+pub mod editor;
 pub mod ipc;
 pub mod menu;
 pub mod ops;

@@ -209,6 +209,11 @@ pub struct MenuItem {
     /// system Terminal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
+    /// For `OpenInEditor`: which editor to use. A preset key (`"vscode"`),
+    /// `"app:<bundle path or name>"`, or `"cmd:<shell command>"`. See
+    /// [`crate::editor::EditorSetting`]. `None` = TextEdit (`open -e`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<String>,
 }
 
 impl MenuItem {
@@ -221,6 +226,7 @@ impl MenuItem {
             shortcut: None,
             visibility: None,
             terminal: None,
+            editor: None,
         }
     }
 }
@@ -384,6 +390,7 @@ mod tests {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             }],
             new_file_templates: vec![NewFileTemplate {
                 name: "notes.md".into(),

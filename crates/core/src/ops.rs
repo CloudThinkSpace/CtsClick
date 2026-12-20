@@ -258,6 +258,24 @@ pub fn open_in_editor(selected: &[String]) -> OpResult {
     run_cmd("open", &["-e", first])
 }
 
+/// Open the selection in a chosen editor; `setting = None` means TextEdit.
+pub fn open_in_editor_with(
+    selected: &[String],
+    setting: Option<&crate::editor::EditorSetting>,
+) -> OpResult {
+    let Some(first) = selected.first() else {
+        return Err(OpError::NoTarget);
+    };
+    let Some(setting) = setting else {
+        return open_in_editor(selected);
+    };
+    let (program, args) = crate::editor::command_for(setting, Path::new(first));
+    if program.is_empty() {
+        return open_in_editor(selected);
+    }
+    run_cmd(&program, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// Open the selection with its default application.
 pub fn open_with(selected: &[String]) -> OpResult {
     if selected.is_empty() {

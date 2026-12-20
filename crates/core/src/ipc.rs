@@ -16,6 +16,7 @@
 
 use crate::menu::Action;
 use crate::ops;
+use crate::editor::EditorSetting;
 use crate::terminal::TerminalSetting;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -87,6 +88,10 @@ pub struct ExecuteRequest {
     /// submenu. Absent ⇒ the default application.
     #[serde(default)]
     pub open_with: Option<String>,
+    /// For `OpenInEditor`: the clicked item's `editor` setting, raw as in the
+    /// config (see [`crate::editor::EditorSetting`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<String>,
 }
 
 /// The host app's reply.
@@ -128,6 +133,10 @@ pub fn execute(req: &ExecuteRequest) -> IpcReply {
         (Action::RevealInTerminal, _) => {
             ops::reveal_in_terminal_with(req.targeted.as_deref(), &terminal_setting(req))
         }
+        (Action::OpenInEditor, _) => ops::open_in_editor_with(
+            &req.selected,
+            req.editor.as_deref().map(EditorSetting::from_config).as_ref(),
+        ),
         (Action::OpenWith, Some(app)) => ops::open_with_app(&req.selected, app),
         (Action::OpenWith, None) => ops::open_with(&req.selected),
         _ => ops::dispatch(

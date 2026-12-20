@@ -142,6 +142,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::BackgroundOnly),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::NewFolder,
@@ -150,6 +151,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: Some("n".into()),
                 visibility: Some(Visibility::BackgroundOnly),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::CopyPosixPath,
@@ -158,6 +160,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::CopyFileUrl,
@@ -166,6 +169,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::CopyFileNames,
@@ -174,6 +178,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::OpenInTerminal,
@@ -182,6 +187,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::Always),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::OpenInEditor,
@@ -190,6 +196,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::FilesOnly),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::CompressToZip,
@@ -198,6 +205,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::MoveToTrash,
@@ -206,6 +214,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             },
             MenuItem {
                 action: Action::ShowInfo,
@@ -214,6 +223,7 @@ pub fn default_menu() -> MenuSpec {
                 shortcut: None,
                 visibility: Some(Visibility::RequiresSelection),
                 terminal: None,
+                editor: None,
             },
         ],
         new_file_templates: vec![

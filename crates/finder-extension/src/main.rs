@@ -34,6 +34,24 @@ fn main() {
         hook(info);
     }));
 
+    // Timestamp process start (and every thread as it appears) in the same
+    // log the extension writes, so a right-click delay can be attributed to
+    // process launch / thread wake-up rather than menu building.
+    {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        ctsclick_finder_extension::diag(&format!("main: process start wall={t:.3} pid={}", std::process::id()));
+        std::thread::spawn(|| {
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            ctsclick_finder_extension::diag(&format!("main: spawned thread ran wall={t:.3}"));
+        });
+    }
+
     // Register the principal class *before* NSExtensionMain asks for it.
     ctsclick_finder_extension::register_class();
 
